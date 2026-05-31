@@ -1,0 +1,73 @@
+name: Automated Preprocessing Pipeline
+
+# ─────────────────────────────────────────────
+# Trigger: Jalankan pipeline ketika ada push ke
+# branch main yang mengubah data atau script.
+# ─────────────────────────────────────────────
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "telco_raw.csv"
+      - "preprocessing/automate_brian_makmur.py"
+  workflow_dispatch:   # Mengaktifkan tombol manual "Run workflow" di tab Actions
+
+jobs:
+  preprocessing:
+    name: Run Preprocessing & Commit Result
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Ambil kode dari repositori ke server GitHub ─────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── 2. Siapkan environment Python ─────────────────────
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      # ── 3. Install library dari requirements.txt ───────────
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # ── 4. Jalankan script preprocessing ─────────────────
+      # Agar script bisa membaca "telco_raw.csv" dengan aman,
+      # kita copy sementara file telco_raw.csv ke dalam folder preprocessing
+      # sebelum mengeksekusi python automate_brian_makmur.py
+      - name: Run preprocessing script
+        run: |
+          cp telco_raw.csv preprocessing/telco_raw.csv
+          cd preprocessing
+          python automate_brian_makmur.py
+          rm telco_raw.csv # Hapus file copy mentah setelah selesai agar bersih
+        env:
+          PYTHONUNBUFFERED: "1"
+
+      # ── 5. Verifikasi file output hasil proses ────────────
+      - name: Verify output file
+        run: |
+          if [ -f "preprocessing/telco_preprocessing.csv" ]; then
+            echo "Preprocessing berhasil!"
+            echo "Ukuran file: $(du -sh preprocessing/telco_preprocessing.csv)"
+            echo "Jumlah baris: $(wc -l < preprocessing/telco_preprocessing.csv)"
+          else
+            echo "ERROR: File output telco_preprocessing.csv tidak ditemukan!"
+            exit 1
+          fi
+
+      # ── 6. Commit & push kembali dataset yang sudah bersih ──
+      - name: Commit preprocessed dataset
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name  "github-actions[bot]"
+          git add preprocessing/telco_preprocessing.csv
+          git diff --staged --quiet \
+            || (git commit -m "ci: update telco_preprocessing.csv [skip ci]" && git push)
